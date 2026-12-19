@@ -1,7 +1,11 @@
 {
   "name": "backend",
   "version": "1.0.0",
+<<<<<<< HEAD
   "description": "Khutrukey API — inventory and sales ledger",
+=======
+  "description": "Khutrukey API — inventory, sales ledger and profile",
+>>>>>>> 07ad388837b4651274dc28f4312c0f3337d17f00
   "license": "ISC",
   "author": "",
   "type": "module",

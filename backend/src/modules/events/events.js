@@ -35,7 +35,11 @@ export function eventsHandler(req, res) {
   res.on("error", cleanup);
 }
 
+<<<<<<< HEAD
 /** Push an event to every connected browser. type: "inventory" | "transaction" | "all" */
+=======
+/** Push an event to every connected browser. type: "inventory" | "transaction" | "profile" | "all" */
+>>>>>>> 07ad388837b4651274dc28f4312c0f3337d17f00
 export function broadcast(type) {
   const payload = `data: ${JSON.stringify({ type })}\n\n`;
   for (const res of clients) {
