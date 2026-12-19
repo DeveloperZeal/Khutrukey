@@ -1,34 +1,34 @@
-import { getAllProducts } from "./product.service.js";
-import { createProduct } from "./product.service.js";
+import {
+  getAllProducts,
+  createProduct,
+  updateProduct,
+  deleteProduct,
+} from "./product.service.js";
+import { badRequest } from "../../middleware/errors.js";
 
+const parseId = (raw) => {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) throw badRequest("Invalid inventory item id.");
+  return id;
+};
+
+// Express 5 forwards rejected promises to the error middleware automatically.
 export const fetchProducts = async (req, res) => {
-  try {
-    const products = await getAllProducts();
-
-    res.status(200).json({
-      success: true,
-      count: products.length,
-      data: products,
-    });
-  } catch (error) {
-    console.error("error fetching product: ", error);
-    res.status(500).json({
-      success: false,
-      message: "failed to fetch products",
-    });
-  }
+  const products = await getAllProducts();
+  res.status(200).json(products);
 };
 
 export const setProduct = async (req, res) => {
-  try {
-    const product = await createProduct(req.body);
+  const product = await createProduct(req.body || {});
+  res.status(201).json(product);
+};
 
-    res.status(201).json({
-      success: true,
-      data: product,
-    });
-  } catch (error) {
-    console.error("Error creating product: ", error);
-    res.status(500).json({ message: "internal server error" });
-  }
+export const patchProduct = async (req, res) => {
+  const product = await updateProduct(parseId(req.params.id), req.body || {});
+  res.status(200).json(product);
+};
+
+export const removeProduct = async (req, res) => {
+  await deleteProduct(parseId(req.params.id));
+  res.status(204).end();
 };
