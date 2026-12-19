@@ -1,0 +1,197 @@
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+// ---------- Network ----------
+const char* WIFI_SSID = "YOUR_WIFI_NAME";
+const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
+const char* API_URL   = "http://192.168.1.10:5050/api/transactions";   // Mac IP, not localhost
+
+// ---------- Pins ----------
+const int irPin = 34;
+const int rowPins[3] = {13, 14, 27};
+const int colPins[4] = {26, 25, 33, 32};
+
+// ---------- LCD ----------
+LiquidCrystal_I2C lcd(0x27, 16, 2);   // use your scanned address
+
+// ---------- Buttons ----------
+const int amounts[12] = {
+  +1000, +500, +100, +50,
+  +20,   +10,  -1000, -500,
+  -100,  -50,  -20,  -10
+};
+
+// ---------- State ----------
+enum State { IDLE, ACTIVE, ENDED };
+State state = IDLE;
+
+long net = 0;
+int lastButton = -1;
+
+bool objectDetected() {
+  return digitalRead(irPin) == LOW;
+}
+
+// ---------- LCD helpers ----------
+void printRow(int row, String text) {
+  while (text.length() < 16) text += " ";
+  lcd.setCursor(0, row);
+  lcd.print(text.substring(0, 16));
+}
+
+void showIdle()   { printRow(0, "Ready");          printRow(1, "Remove object"); }
+void showActive() { printRow(0, "Transaction..."); printRow(1, "Net: " + String(net)); }
+
+// ---------- Wi-Fi ----------
+void connectWifi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  printRow(0, "Connecting WiFi");
+  printRow(1, "");
+
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
+    delay(300);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("ESP32 IP: ");
+    Serial.println(WiFi.localIP());
+  } else {
+    Serial.println("Wi-Fi failed");
+  }
+}
+
+// ---------- Send to backend ----------
+// Fields follow the transactions table: payment_method, total, note
+// created_at is set by the database (now())
+bool sendTransaction(long netAmount) {
+  if (WiFi.status() != WL_CONNECTED) {
+    connectWifi();
+    if (WiFi.status() != WL_CONNECTED) return false;
+  }
+
+  // total has CHECK (total >= 0), so a negative net is sent as a positive total
+  // and marked in the note
+  long total = netAmount < 0 ? -netAmount : netAmount;
+  String note = netAmount < 0 ? "cash-counter: net paid out" : "cash-counter";
+
+  String body = "{\"payment_method\":\"cash\",\"total\":" + String(total) +
+                ",\"note\":\"" + note + "\"}";
+
+  HTTPClient http;
+  http.begin(API_URL);
+  http.setTimeout(5000);
+  http.addHeader("Content-Type", "application/json");
+
+  int code = http.POST(body);
+
+  Serial.print("POST ");
+  Serial.print(body);
+  Serial.print(" -> ");
+  Serial.println(code);
+  if (code > 0) Serial.println(http.getString());
+
+  http.end();
+  return code == 200 || code == 201;
+}
+
+// ---------- Button matrix ----------
+int readButton() {
+  for (int r = 0; r < 3; r++) {
+    pinMode(rowPins[r], OUTPUT);
+    digitalWrite(rowPins[r], LOW);
+    delayMicroseconds(50);
+
+    for (int c = 0; c < 4; c++) {
+      if (digitalRead(colPins[c]) == LOW) {
+        pinMode(rowPins[r], INPUT);
+        return r * 4 + c;
+      }
+    }
+    pinMode(rowPins[r], INPUT);
+  }
+  return -1;
+}
+
+// ---------- Transaction control ----------
+void startTransaction() {
+  net = 0;
+  lastButton = -1;
+  state = ACTIVE;
+  showActive();
+}
+
+void endTransaction() {
+  state = ENDED;
+  printRow(0, "Txn ended");
+  printRow(1, "Net: " + String(net));
+  Serial.print("Transaction ended. Net: ");
+  Serial.println(net);
+
+  bool ok = sendTransaction(net);
+  printRow(0, ok ? "Txn saved" : "Save failed");
+}
+
+// ---------- Setup ----------
+void setup() {
+  Serial.begin(115200);
+  pinMode(irPin, INPUT);
+
+  for (int c = 0; c < 4; c++) pinMode(colPins[c], INPUT_PULLUP);
+  for (int r = 0; r < 3; r++) pinMode(rowPins[r], INPUT);
+
+  Wire.begin(21, 22);
+  lcd.init();
+  lcd.backlight();
+
+  connectWifi();
+
+  if (objectDetected()) {
+    state = IDLE;
+    showIdle();
+  } else {
+    startTransaction();
+  }
+}
+
+// ---------- Loop ----------
+void loop() {
+  switch (state) {
+
+    case IDLE:
+      if (!objectDetected()) {
+        delay(100);
+        if (!objectDetected()) startTransaction();
+      }
+      break;
+
+    case ACTIVE: {
+      int b = readButton();
+
+      if (b != -1 && b != lastButton) {
+        net += amounts[b];
+        Serial.print("Net: ");
+        Serial.println(net);
+        showActive();
+      }
+      lastButton = b;
+
+      if (objectDetected()) {
+        delay(100);
+        if (objectDetected()) endTransaction();
+      }
+      delay(30);
+      break;
+    }
+
+    case ENDED:
+      if (!objectDetected()) {
+        delay(100);
+        if (!objectDetected()) startTransaction();
+      }
+      break;
+  }
+}
