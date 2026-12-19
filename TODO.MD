@@ -2,7 +2,7 @@
   - [x] Get ESP32 to connect to the Mac (data cable)
   - [x] Upload first sketch
   - [x] Test IR sensor
-  - [ ] Test LCD with I2C module
+  - [x] Test LCD with I2C module
   - [ ] Scan I2C address
   - [ ] Test 12 buttons (3x4 matrix)
   - [ ] Test 4x4 num pad
