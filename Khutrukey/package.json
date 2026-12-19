@@ -1,0 +1,13 @@
+{
+  "name": "khutrukey",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Khutrukey — hardware + backend + web dashboard (run everything from this folder)",
+  "scripts": {
+    "setup": "node scripts/run.mjs setup",
+    "dev": "node scripts/run.mjs dev",
+    "start": "node scripts/run.mjs start",
+    "build": "npm --prefix frontend run build",
+    "lint": "npm --prefix frontend run lint"
+  }
+}
