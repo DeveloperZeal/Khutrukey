@@ -44,8 +44,8 @@ function toPublicTransaction(row) {
       ? lines.length > 1
         ? `${first.item} +${lines.length - 1} more`
         : first.item
-      : "Item",
-    sku: first ? first.sku : "CUSTOM",
+      : "Cash counter",
+    sku: first ? first.sku : "COUNTER",
     category: "",
     icon: "box",
     qty,
@@ -187,12 +187,33 @@ export const createTransaction = async (body = {}) => {
     throw badRequest("Fee and discount are not supported by the database.");
   }
 
-  const lines = parseLines(body);
   const createdAt = parseDate(body.date);
   const note =
     String(body.notes ?? body.note ?? "")
       .trim()
       .slice(0, 2000) || null;
+
+  // Cash-counter totals from the ESP32: { payment_method, total, note } with no items.
+  // Saved as a plain transactions row; inventory/stock is not touched.
+  const hasItems =
+    Array.isArray(body.items) ||
+    (body.itemId ?? body.product_id ?? body.productId) != null;
+  if (
+    !hasItems &&
+    body.total !== undefined &&
+    body.total !== null &&
+    body.total !== ""
+  ) {
+    const total = parseMoney(body.total, "Total", { required: true });
+    const inserted = await pool.query(
+      `INSERT INTO transactions (payment_method, total, note, created_at)
+       VALUES ($1, $2, $3, $4) RETURNING id;`,
+      [paymentMethod, total, note, createdAt],
+    );
+    return getTransactionById(pool, inserted.rows[0].id);
+  }
+
+  const lines = parseLines(body);
 
   const client = await pool.connect();
   try {
