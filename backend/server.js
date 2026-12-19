@@ -1,22 +1,22 @@
 import dotenv from "dotenv";
-import pool from "./src/configs/database.js";
 import app from "./src/app.js";
+import { initStore, getStoreInfo } from "./src/store/index.js";
 
 dotenv.config();
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5050;
 
 async function startServer() {
   try {
-    await pool.query("SELECT NOW()");
-
-    console.log("Database connected successfully");
+    await initStore();
+    const info = getStoreInfo();
 
     app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+      console.log(`Khutrukey API running on http://localhost:${PORT}/api`);
+      console.log(`Storage: ${info.driver} (${info.detail})`);
     });
   } catch (error) {
-    console.error("Database connection failed: ", error);
+    console.error("Failed to start Khutrukey API:", error);
     process.exit(1);
   }
 }

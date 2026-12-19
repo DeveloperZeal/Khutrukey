@@ -17,8 +17,10 @@ const CONNECTION_TEXT = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+// Profile details are stored only in this browser (src/lib/profile.js).
+// They are not sent to or stored by the backend.
 export default function Profile() {
-  const { profile, updateProfile, changePassword, connection, lastUpdated, apiUrl, inventory, transactions, demo } = useData()
+  const { profile, updateProfile, connection, lastUpdated, apiUrl, inventory, transactions, demo } = useData()
   const toast = useToast()
   const { params } = useRoute()
 
@@ -26,9 +28,6 @@ export default function Profile() {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [theme, setTheme] = useState(getThemePref)
-  const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' })
-  const [pwError, setPwError] = useState('')
-  const [pwSaving, setPwSaving] = useState(false)
 
   useEffect(() => {
     const section = params.get('section')
@@ -49,30 +48,13 @@ export default function Profile() {
     try {
       const { id, ...patch } = form
       void id
-      const saved = await updateProfile(patch)
+      const saved = updateProfile(patch)
       setForm(saved)
       toast('Profile saved.')
     } catch (err) {
       toast(err.message, 'error')
     } finally {
       setSaving(false)
-    }
-  }
-
-  const submitPassword = async (event) => {
-    event.preventDefault()
-    setPwError('')
-    if (pw.newPassword.length < 8) return setPwError('New password must be at least 8 characters.')
-    if (pw.newPassword !== pw.confirm) return setPwError('Passwords do not match.')
-    setPwSaving(true)
-    try {
-      await changePassword({ currentPassword: pw.currentPassword, newPassword: pw.newPassword })
-      setPw({ currentPassword: '', newPassword: '', confirm: '' })
-      toast('Password updated.')
-    } catch (err) {
-      setPwError(err.message)
-    } finally {
-      setPwSaving(false)
     }
   }
 
@@ -89,15 +71,17 @@ export default function Profile() {
     </label>
   )
 
+  const roleLine = [profile.role, profile.businessName].filter(Boolean).join(' · ') || '—'
+
   return (
     <div className="page">
-      <PageHeader title="My Profile" subtitle="Manage your account, business details and preferences" />
+      <PageHeader title="My Profile" subtitle="Manage your business details and preferences" />
 
       <div className="profile-grid">
         <section className="card profile-card">
           <Avatar name={form.name} size={72} />
           <h2 className="profile-card__name">{profile.name}</h2>
-          <p className="profile-card__role">{profile.role} · {profile.businessName}</p>
+          <p className="profile-card__role">{roleLine}</p>
           <dl className="kv kv--tight profile-card__kv">
             <div className="kv__row"><dt>Account ID</dt><dd>{profile.id}</dd></div>
             <div className="kv__row"><dt>Hardware items</dt><dd>{formatNumber(inventory.length)}</dd></div>
@@ -117,6 +101,7 @@ export default function Profile() {
               {text('panNumber', 'PAN / VAT number', { input: { inputMode: 'numeric' } })}
               {text('address', 'Address', { full: true, input: { autoComplete: 'street-address' } })}
             </div>
+            <p className="field__hint profile-hint">Saved in this browser only — profile details are not stored on the backend.</p>
             <div className="form-actions">
               <button type="button" className="btn btn--ghost" disabled={!dirty || saving} onClick={() => { setForm(profile); setErrors({}) }}>Discard</button>
               <button type="submit" className="btn btn--dark" disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save changes'}</button>
@@ -146,29 +131,6 @@ export default function Profile() {
               <div className="kv__row"><dt>Last data received</dt><dd>{lastUpdated ? formatDateTime(lastUpdated) : '—'}</dd></div>
             </dl>
           </section>
-
-          <form className="card" id="security" onSubmit={submitPassword} noValidate>
-            <h2 className="card-title">Password &amp; security</h2>
-            {pwError && <div className="banner banner--error" role="alert"><Icon name="alert" size={16} />{pwError}</div>}
-            <div className="form-grid">
-              <label className="field field--full">
-                <span className="field__label">Current password</span>
-                <input className="input" type="password" autoComplete="current-password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
-              </label>
-              <label className="field">
-                <span className="field__label">New password</span>
-                <input className="input" type="password" autoComplete="new-password" value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
-                <span className="field__hint">At least 8 characters.</span>
-              </label>
-              <label className="field">
-                <span className="field__label">Confirm new password</span>
-                <input className="input" type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
-              </label>
-            </div>
-            <div className="form-actions">
-              <button type="submit" className="btn btn--dark" disabled={pwSaving || !pw.newPassword}>{pwSaving ? 'Updating…' : 'Update password'}</button>
-            </div>
-          </form>
         </div>
       </div>
     </div>

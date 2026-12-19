@@ -1,106 +1,80 @@
-import pool from "../../configs/database.js";
+import { getStore } from "../../store/index.js";
+import { badRequest } from "../../middleware/errors.js";
+import { round2 } from "../../lib/ledger.js";
 
-const badRequest = (message) => {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
-};
+export const getAllTransactions = async () => getStore().listTransactions();
 
-export const getAllTransactions = async () => {
-  const result = await pool.query(
-    `SELECT t.id, t.payment_method, t.total, t.note, t.created_at,
-            COALESCE(
-              json_agg(
-                json_build_object(
-                  'product_id', i.product_id,
-                  'name', p.name,
-                  'quantity', i.quantity,
-                  'unit_price', i.unit_price
-                )
-              ) FILTER (WHERE i.id IS NOT NULL),
-              '[]'
-            ) AS items
-     FROM transactions t
-     LEFT JOIN transaction_items i ON i.transaction_id = t.id
-     LEFT JOIN products p ON p.id = i.product_id
-     GROUP BY t.id
-     ORDER BY t.created_at DESC;`,
-  );
-  return result.rows;
-};
+function parseDate(raw) {
+  if (raw === undefined || raw === null || raw === "") return new Date();
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) throw badRequest("Date is not valid.");
+  return date;
+}
 
-export const createTransaction = async (transactionData) => {
-  const { payment_method = "cash", note = null, items } = transactionData;
+function parseOptionalAmount(value, label) {
+  if (value === undefined || value === null || value === "") return 0;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw badRequest(`${label} must be a number.`);
+  if (parsed < 0) throw badRequest(`${label} cannot be negative.`);
+  return round2(parsed);
+}
 
-  if (!Array.isArray(items) || items.length === 0) {
-    throw badRequest("items must be a non-empty array");
+/**
+ * Validates the request body, then lets the storage driver resolve the item,
+ * check stock, adjust inventory and save the sale. Total and P&L are always
+ * computed on the backend, never trusted from the client.
+ */
+export const createTransaction = async (transactionData = {}) => {
+  const type = String(transactionData.type ?? "SELL").toUpperCase();
+  if (!["SELL", "BUY"].includes(type)) {
+    throw badRequest("Transaction type must be SELL or BUY.");
   }
 
-  const client = await pool.connect();
-
-  try {
-    await client.query("BEGIN");
-
-    let total = 0;
-    const lines = [];
-
-    for (const item of items) {
-      const { product_id, quantity } = item;
-
-      if (!Number.isInteger(quantity) || quantity <= 0) {
-        throw badRequest("quantity must be a positive integer");
-      }
-
-      // FOR UPDATE locks the row, so two sales cannot use the same stock
-      const productResult = await client.query(
-        "SELECT id, price, cost_price, stock FROM products WHERE id = $1 AND is_active FOR UPDATE;",
-        [product_id],
-      );
-      const product = productResult.rows[0];
-
-      if (!product) {
-        throw badRequest(`product ${product_id} not found`);
-      }
-      if (product.stock < quantity) {
-        throw badRequest(`not enough stock for product ${product_id}`);
-      }
-
-      total += Number(product.price) * quantity;
-      lines.push({ product, quantity });
-    }
-
-    const transactionResult = await client.query(
-      "INSERT INTO transactions (payment_method, total, note) VALUES ($1, $2, $3) RETURNING *;",
-      [payment_method, total, note],
-    );
-    const transaction = transactionResult.rows[0];
-
-    for (const { product, quantity } of lines) {
-      await client.query(
-        `INSERT INTO transaction_items
-           (transaction_id, product_id, quantity, unit_price, unit_cost)
-         VALUES ($1, $2, $3, $4, $5);`,
-        [
-          transaction.id,
-          product.id,
-          quantity,
-          product.price,
-          product.cost_price,
-        ],
-      );
-
-      await client.query(
-        "UPDATE products SET stock = stock - $1 WHERE id = $2;",
-        [quantity, product.id],
-      );
-    }
-
-    await client.query("COMMIT");
-    return transaction;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
+  const qty = Number(transactionData.qty);
+  if (!Number.isInteger(qty) || qty <= 0) {
+    throw badRequest("Quantity must be a whole number of 1 or more.");
   }
+
+  const unitPrice = Number(transactionData.unitPrice);
+  if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+    throw badRequest("Unit price must be greater than 0.");
+  }
+
+  const fee = parseOptionalAmount(transactionData.fee, "Fee");
+  const discount = parseOptionalAmount(transactionData.discount, "Discount");
+  const date = parseDate(transactionData.date);
+
+  const status = String(transactionData.status || "Completed");
+  if (!["Completed", "Processing"].includes(status)) {
+    throw badRequest("Status must be Completed or Processing.");
+  }
+
+  const party = String(transactionData.party ?? "").trim().slice(0, 160);
+  const notes = String(transactionData.notes ?? transactionData.note ?? "").trim().slice(0, 2000);
+  const category = String(transactionData.category ?? "").trim().slice(0, 80);
+  const itemNameInput = String(transactionData.itemName ?? "").trim().slice(0, 160);
+
+  const rawItemId = transactionData.itemId ?? transactionData.product_id ?? transactionData.productId;
+  let itemId = null;
+  if (rawItemId !== null && rawItemId !== undefined && rawItemId !== "") {
+    itemId = Number(rawItemId);
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      throw badRequest("itemId must be an inventory item id or null.");
+    }
+  }
+
+  return getStore().createTransaction({
+    type,
+    itemId,
+    itemName: itemNameInput,
+    category,
+    qty,
+    unitPrice,
+    fee,
+    discount,
+    date,
+    status,
+    party,
+    notes,
+  });
 };

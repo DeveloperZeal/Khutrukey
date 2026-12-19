@@ -1,6 +1,5 @@
 import { Router } from "express";
-import { fetchTransactions } from "./transacion.controller.js";
-import { setTransaction } from "./transacion.controller.js";
+import { fetchTransactions, setTransaction } from "./transaction.controller.js";
 
 const router = Router();
 

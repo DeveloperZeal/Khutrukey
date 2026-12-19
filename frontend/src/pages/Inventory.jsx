@@ -27,14 +27,15 @@ const SORTS = {
 const BADGE = { in: 'green', low: 'amber', out: 'red' }
 
 function HardwareModal({ item, onClose, onSave }) {
-  const [form, setForm] = useState({
-    name: item.name,
-    code: item.code,
-    price: String(item.price),
-    costPrice: String(item.costPrice),
-    stock: String(item.stock),
-    restockLevel: String(item.restockLevel),
-  })
+  const editing = Boolean(item)
+  const [form, setForm] = useState(() => ({
+    name: item?.name ?? '',
+    code: item?.code ?? '',
+    price: item ? String(item.price) : '',
+    costPrice: item ? String(item.costPrice) : '',
+    stock: item ? String(item.stock) : '0',
+    restockLevel: item ? String(item.restockLevel) : '10',
+  }))
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [serverError, setServerError] = useState('')
@@ -86,7 +87,7 @@ function HardwareModal({ item, onClose, onSave }) {
   )
 
   return (
-    <Modal title={`Edit ${item.name}`} onClose={onClose}>
+    <Modal title={editing ? `Edit ${item.name}` : 'Add hardware'} onClose={onClose}>
       <form onSubmit={submit} noValidate>
         {serverError && <div className="banner banner--error"><Icon name="alert" size={16} />{serverError}</div>}
         <div className="form-grid">
@@ -99,7 +100,7 @@ function HardwareModal({ item, onClose, onSave }) {
         </div>
         <div className="modal__foot">
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn--dark" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          <button type="submit" className="btn btn--dark" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add hardware'}</button>
         </div>
       </form>
     </Modal>
@@ -107,7 +108,7 @@ function HardwareModal({ item, onClose, onSave }) {
 }
 
 export default function Inventory() {
-  const { inventory, updateHardware, removeHardware } = useData()
+  const { inventory, addHardware, updateHardware, removeHardware } = useData()
   const toast = useToast()
   const { params } = useRoute()
   const [status, setStatus] = useState(() => (STATUS_FILTERS.some((f) => f.key === params.get('status')) ? params.get('status') : 'all'))
@@ -146,8 +147,13 @@ export default function Inventory() {
   })
 
   const save = async (data) => {
-    await updateHardware(modal.item.id, data)
-    toast(`${data.name} updated.`)
+    if (modal.item) {
+      await updateHardware(modal.item.id, data)
+      toast(`${data.name} updated.`)
+    } else {
+      await addHardware(data)
+      toast(`${data.name} added.`)
+    }
     setModal(null)
   }
 
@@ -170,7 +176,7 @@ export default function Inventory() {
       <PageHeader
         title="Inventory"
         actions={
-          <button type="button" className="btn btn--dark"><Icon name="plus" size={15} /> Add Hardware</button>
+          <button type="button" className="btn btn--dark" onClick={() => setModal({ mode: 'add' })}><Icon name="plus" size={15} /> Add Hardware</button>
         }
       />
 
@@ -262,7 +268,7 @@ export default function Inventory() {
         </div>
       </div>
 
-      {modal?.mode === 'edit' && <HardwareModal item={modal.item} onClose={() => setModal(null)} onSave={save} />}
+      {(modal?.mode === 'edit' || modal?.mode === 'add') && <HardwareModal item={modal?.item} onClose={() => setModal(null)} onSave={save} />}
       {modal?.mode === 'delete' && (
         <Modal title="Delete hardware?" onClose={() => setModal(null)}>
           <p className="modal__text">

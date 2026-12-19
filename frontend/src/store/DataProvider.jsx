@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DataContext } from './data-context'
 import { api, USE_MOCK, API_URL } from '../api'
 import { POLL_INTERVAL_MS } from '../api/config'
+import { loadProfile, saveProfile } from '../lib/profile'
 
 /**
  * Single source of truth for everything the hardware reports.
@@ -10,7 +11,8 @@ import { POLL_INTERVAL_MS } from '../api/config'
 export default function DataProvider({ children }) {
   const [inventory, setInventory] = useState([])
   const [transactions, setTransactions] = useState([])
-  const [profile, setProfile] = useState(null)
+  // Profile is browser-local only (no backend profile endpoints).
+  const [profile, setProfile] = useState(() => loadProfile())
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [error, setError] = useState(null)
   const [connection, setConnection] = useState(USE_MOCK ? 'demo' : 'offline')
@@ -21,7 +23,6 @@ export default function DataProvider({ children }) {
     const jobs = []
     if (scope === 'all' || scope === 'inventory') jobs.push(api.getInventory().then(setInventory))
     if (scope === 'all' || scope === 'transaction') jobs.push(api.getTransactions().then(setTransactions))
-    if (scope === 'all' || scope === 'profile') jobs.push(api.getProfile().then(setProfile))
     await Promise.all(jobs)
     setLastUpdated(new Date())
   }, [])
@@ -75,7 +76,7 @@ export default function DataProvider({ children }) {
       },
       onEvent: (event) => {
         if (event?.type === 'ping') return
-        queue(['inventory', 'transaction', 'profile'].includes(event?.type) ? event.type : 'all')
+        queue(event?.type === 'inventory' || event?.type === 'transaction' ? event.type : 'all')
       },
     })
 
@@ -102,7 +103,8 @@ export default function DataProvider({ children }) {
 
   const addHardware = useCallback(async (draft) => {
     const item = await api.createHardware(draft)
-    setInventory((prev) => [item, ...prev])
+    // The backend lists inventory by id ascending, so new items go at the end.
+    setInventory((prev) => [...prev, item])
     return item
   }, [])
 
@@ -118,8 +120,8 @@ export default function DataProvider({ children }) {
     setInventory((prev) => prev.filter((entry) => !list.includes(entry.id)))
   }, [])
 
-  const updateProfile = useCallback(async (patch) => {
-    const next = await api.updateProfile(patch)
+  const updateProfile = useCallback((patch) => {
+    const next = saveProfile(patch)
     setProfile(next)
     return next
   }, [])
@@ -142,7 +144,6 @@ export default function DataProvider({ children }) {
       updateHardware,
       removeHardware,
       updateProfile,
-      changePassword: api.changePassword,
     }),
     [inventory, transactions, profile, status, error, connection, lastUpdated, load, refresh, addTransaction, addHardware, updateHardware, removeHardware, updateProfile],
   )

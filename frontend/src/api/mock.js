@@ -2,19 +2,8 @@ import { initialInventory } from '../data/inventory'
 import { initialTransactions } from '../data/transactions'
 import { ApiError } from './http'
 
-// Demo adapter — mirrors what the backend must do, so swapping to the real API changes nothing in the UI.
-
-const PROFILE_KEY = 'khutrukey.demo.profile'
-const DEFAULT_PROFILE = {
-  id: '3kLb5I...I0Kf',
-  name: 'Adrian',
-  email: 'adrian@khutrukey.com',
-  phone: '+977 98XXXXXXXX',
-  role: 'Owner',
-  businessName: 'Khutrukey',
-  panNumber: '',
-  address: 'Pokhara, Gandaki Pradesh, Nepal',
-}
+// Demo adapter — mirrors what the backend does, so swapping to the real API changes nothing in the UI.
+// Demo mode only (VITE_API_URL empty): data lives in memory and resets on page refresh.
 
 let inventory = initialInventory.map((item) => ({ ...item }))
 let transactions = initialTransactions.map((tx) => ({ ...tx }))
@@ -24,15 +13,6 @@ let nextItemId = Math.max(0, ...inventory.map((item) => item.id)) + 1
 const wait = (ms = 220) => new Promise((resolve) => setTimeout(resolve, ms))
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
-function loadProfile() {
-  try {
-    const raw = localStorage.getItem(PROFILE_KEY)
-    return raw ? { ...DEFAULT_PROFILE, ...JSON.parse(raw) } : { ...DEFAULT_PROFILE }
-  } catch {
-    return { ...DEFAULT_PROFILE }
-  }
-}
-
 export const mockApi = {
   async getInventory() {
     await wait()
@@ -41,10 +21,6 @@ export const mockApi = {
   async getTransactions() {
     await wait()
     return clone(transactions)
-  },
-  async getProfile() {
-    await wait(120)
-    return loadProfile()
   },
 
   async createTransaction(draft) {
@@ -87,30 +63,20 @@ export const mockApi = {
       throw new ApiError(`Code ${draft.code} already exists.`, 409)
     }
     const item = { id: nextItemId++, ...draft }
-    inventory = [item, ...inventory]
+    inventory = [...inventory, item]
     return clone(item)
   },
   async updateHardware(id, patch) {
     await wait()
+    if (patch.code && inventory.some((entry) => entry.id !== id && entry.code.toLowerCase() === patch.code.toLowerCase())) {
+      throw new ApiError(`Code ${patch.code} already exists.`, 409)
+    }
     inventory = inventory.map((entry) => (entry.id === id ? { ...entry, ...patch, id: entry.id } : entry))
     return clone(inventory.find((entry) => entry.id === id))
   },
   async deleteHardware(id) {
     await wait()
     inventory = inventory.filter((entry) => entry.id !== id)
-    return null
-  },
-
-  async updateProfile(patch) {
-    await wait()
-    const next = { ...loadProfile(), ...patch }
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(next))
-    return next
-  },
-  async changePassword({ currentPassword, newPassword }) {
-    await wait()
-    if (!currentPassword) throw new ApiError('Enter your current password.', 422)
-    if (newPassword.length < 8) throw new ApiError('New password must be at least 8 characters.', 422)
     return null
   },
 
